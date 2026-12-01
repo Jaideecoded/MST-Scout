@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
   schedule:
-    # UK 8 AM and 6 PM, accounting for GMT and BST
+    # Covers 8 AM and 6 PM UK time in GMT and BST
     - cron: "0 7,8,17,18 * * *"
 
 jobs:
@@ -31,12 +31,11 @@ jobs:
           if not webhook:
               raise Exception("MST_LIVE_WEBHOOK secret is missing")
 
-          # Only run scheduled jobs at 8 AM or 6 PM UK time.
-          # Manual runs always proceed.
           event = os.environ.get("GITHUB_EVENT_NAME")
-
           uk_now = datetime.now(ZoneInfo("Europe/London"))
 
+          # Scheduled runs only send at 8 AM and 6 PM UK time.
+          # Manual runs are always allowed.
           if event == "schedule" and uk_now.hour not in (8, 18):
               print("Outside UK scouting times. Skipping.")
               raise SystemExit(0)
@@ -121,7 +120,6 @@ jobs:
 
               for location in locations:
                   for term in search_terms:
-
                       query = f"{term} {location}"
 
                       try:
@@ -155,18 +153,16 @@ jobs:
                           break
 
                       message += entry
-
               else:
                   message += (
                       "No matching results found in "
                       "today's search.\n"
                   )
 
-              message += (
-                  "\nMST — MUSIC SCENE TAKEOVER"
-              )
+              message += "\nMST — MUSIC SCENE TAKEOVER"
 
               send_discord(message)
 
           print("MST SCOUT: Both scouting reports completed.")
           PY
+
