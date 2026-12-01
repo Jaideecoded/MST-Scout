@@ -1,18 +1,172 @@
 
-name: MST Scout Test
+name: MST Scout Daily
 
 on:
   workflow_dispatch:
 
+  schedule:
+    # UK 8 AM and 6 PM, accounting for GMT and BST
+    - cron: "0 7,8,17,18 * * *"
+
 jobs:
-  discord-test:
+  mst-scout:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Send test message to Discord
+      - name: Run MST Music Scout
         env:
-          DISCORD_WEBHOOK: ${{ secrets.MST_LIVE_WEBHOOK }}
+          DISCORD_LIVE: ${{ secrets.MST_LIVE_WEBHOOK }}
         run: |
-          curl -H "Content-Type: application/json" \
-            -d '{"content":"MST SCOUT ONLINE! First connection test successful."}' \
-            "$DISCORD_WEBHOOK"
+          python - <<'PY'
+          import os
+          import json
+          import urllib.request
+          import urllib.parse
+          import xml.etree.ElementTree as ET
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+
+          webhook = os.environ.get("DISCORD_LIVE")
+
+          if not webhook:
+              raise Exception("MST_LIVE_WEBHOOK secret is missing")
+
+          # Only run scheduled jobs at 8 AM or 6 PM UK time.
+          # Manual runs always proceed.
+          event = os.environ.get("GITHUB_EVENT_NAME")
+
+          uk_now = datetime.now(ZoneInfo("Europe/London"))
+
+          if event == "schedule" and uk_now.hour not in (8, 18):
+              print("Outside UK scouting times. Skipping.")
+              raise SystemExit(0)
+
+          locations = ["London", "Luton", "Birmingham"]
+
+          categories = {
+              "LIVE OPPORTUNITIES": [
+                  "gig OR live music OR showcase OR festival OR radio",
+                  "music performance OR open mic OR DJ opportunity"
+              ],
+              "CREATIVE OPPORTUNITIES": [
+                  "music collaboration OR producer wanted OR vocalist wanted",
+                  "music open call OR studio opportunity OR artist opportunity"
+              ]
+          }
+
+          def search_news(query):
+              params = urllib.parse.urlencode({
+                  "q": query + " when:1d",
+                  "hl": "en-GB",
+                  "gl": "GB",
+                  "ceid": "GB:en"
+              })
+
+              url = (
+                  "https://news.google.com/rss/search?"
+                  + params
+              )
+
+              request = urllib.request.Request(
+                  url,
+                  headers={"User-Agent": "Mozilla/5.0"}
+              )
+
+              with urllib.request.urlopen(
+                  request, timeout=25
+              ) as response:
+                  root = ET.fromstring(response.read())
+
+              results = []
+
+              for item in root.findall(".//item"):
+                  title = item.findtext("title", "Untitled")
+                  link = item.findtext("link", "")
+                  source = item.findtext(
+                      "source", "Unknown source"
+                  )
+
+                  if link:
+                      results.append({
+                          "title": title,
+                          "link": link,
+                          "source": source
+                      })
+
+              return results
+
+          def send_discord(message):
+              data = json.dumps({
+                  "content": message
+              }).encode("utf-8")
+
+              request = urllib.request.Request(
+                  webhook,
+                  data=data,
+                  headers={
+                      "Content-Type": "application/json"
+                  },
+                  method="POST"
+              )
+
+              with urllib.request.urlopen(
+                  request, timeout=25
+              ) as response:
+                  print("Discord status:", response.status)
+
+          for category, search_terms in categories.items():
+
+              results = []
+              seen = set()
+
+              for location in locations:
+                  for term in search_terms:
+
+                      query = f"{term} {location}"
+
+                      try:
+                          found = search_news(query)
+
+                          for item in found:
+                              if item["link"] not in seen:
+                                  seen.add(item["link"])
+                                  results.append(item)
+
+                      except Exception as error:
+                          print(
+                              f"Search failed for {query}: {error}"
+                          )
+
+              message = (
+                  f"🎵 **MST SCOUT | {category}**\n"
+                  f"📅 {uk_now.strftime('%d/%m/%Y')}\n"
+                  f"📍 London | Luton | Birmingham\n\n"
+              )
+
+              if results:
+                  for item in results[:8]:
+                      entry = (
+                          f"• **{item['title']}**\n"
+                          f"{item['link']}\n"
+                          f"Source: {item['source']}\n\n"
+                      )
+
+                      if len(message) + len(entry) > 1850:
+                          break
+
+                      message += entry
+
+              else:
+                  message += (
+                      "No matching results found in "
+                      "today's search.\n"
+                  )
+
+              message += (
+                  "\nMST — MUSIC SCENE TAKEOVER"
+              )
+
+              send_discord(message)
+
+          print("MST SCOUT: Both scouting reports completed.")
+          PY
