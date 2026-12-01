@@ -1,0 +1,18 @@
+
+name: MST Scout Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  discord-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Send test message to Discord
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.MST_LIVE_WEBHOOK }}
+        run: |
+          curl -H "Content-Type: application/json" \
+            -d '{"content":"MST SCOUT ONLINE! First connection test successful."}' \
+            "$DISCORD_WEBHOOK"
