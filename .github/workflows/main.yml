@@ -1,11 +1,10 @@
-
 name: MST Scout Daily
 
 on:
   workflow_dispatch:
 
   schedule:
-    # Covers 8 AM and 6 PM UK time in GMT and BST
+    # Runs at 8 AM and 6 PM UK time, accounting for GMT and BST
     - cron: "0 7,8,17,18 * * *"
 
 jobs:
@@ -21,6 +20,7 @@ jobs:
           import os
           import json
           import urllib.request
+          import urllib.error
           import urllib.parse
           import xml.etree.ElementTree as ET
           from datetime import datetime
@@ -34,8 +34,6 @@ jobs:
           event = os.environ.get("GITHUB_EVENT_NAME")
           uk_now = datetime.now(ZoneInfo("Europe/London"))
 
-          # Scheduled runs only send at 8 AM and 6 PM UK time.
-          # Manual runs are always allowed.
           if event == "schedule" and uk_now.hour not in (8, 18):
               print("Outside UK scouting times. Skipping.")
               raise SystemExit(0)
@@ -61,19 +59,14 @@ jobs:
                   "ceid": "GB:en"
               })
 
-              url = (
-                  "https://news.google.com/rss/search?"
-                  + params
-              )
+              url = "https://news.google.com/rss/search?" + params
 
               request = urllib.request.Request(
                   url,
                   headers={"User-Agent": "Mozilla/5.0"}
               )
 
-              with urllib.request.urlopen(
-                  request, timeout=25
-              ) as response:
+              with urllib.request.urlopen(request, timeout=25) as response:
                   root = ET.fromstring(response.read())
 
               results = []
@@ -81,9 +74,7 @@ jobs:
               for item in root.findall(".//item"):
                   title = item.findtext("title", "Untitled")
                   link = item.findtext("link", "")
-                  source = item.findtext(
-                      "source", "Unknown source"
-                  )
+                  source = item.findtext("source", "Unknown source")
 
                   if link:
                       results.append({
@@ -103,18 +94,23 @@ jobs:
                   webhook,
                   data=data,
                   headers={
-                      "Content-Type": "application/json"
+                      "Content-Type": "application/json",
+                      "User-Agent": "MST-Scout/1.0"
                   },
                   method="POST"
               )
 
-              with urllib.request.urlopen(
-                  request, timeout=25
-              ) as response:
-                  print("Discord status:", response.status)
+              try:
+                  with urllib.request.urlopen(request, timeout=25) as response:
+                      print("Discord status:", response.status)
+
+              except urllib.error.HTTPError as error:
+                  details = error.read().decode("utf-8", errors="replace")
+                  print("DISCORD ERROR CODE:", error.code)
+                  print("DISCORD ERROR DETAILS:", details)
+                  raise
 
           for category, search_terms in categories.items():
-
               results = []
               seen = set()
 
@@ -131,9 +127,7 @@ jobs:
                                   results.append(item)
 
                       except Exception as error:
-                          print(
-                              f"Search failed for {query}: {error}"
-                          )
+                          print(f"Search failed for {query}: {error}")
 
               message = (
                   f"🎵 **MST SCOUT | {category}**\n"
@@ -154,10 +148,7 @@ jobs:
 
                       message += entry
               else:
-                  message += (
-                      "No matching results found in "
-                      "today's search.\n"
-                  )
+                  message += "No matching results found in today's search.\n"
 
               message += "\nMST — MUSIC SCENE TAKEOVER"
 
@@ -165,4 +156,3 @@ jobs:
 
           print("MST SCOUT: Both scouting reports completed.")
           PY
-
